@@ -8,6 +8,7 @@ import { getUserDisplayName } from '../../../utils/userDisplay'
 import UserDisplay from '../../../components/UserDisplay'
 import ThemeToggle from '../../../components/ThemeToggle'
 import SearchBox from '../../../components/SearchBox'
+import MarkdownEditor from '../../../components/MarkdownEditor'
 import TagInput from '../../../components/TagInput'
 import MarkdownPreview from '../../../components/MarkdownPreview'
 import { NoteSortKey, NOTE_SORT_OPTIONS, DEFAULT_NOTE_SORT, isNoteSortKey, sortNotes } from '../../../lib/noteSort'
@@ -326,12 +327,7 @@ function NewNotePageContent() {
                 ))}
               </div>
               {view !== 'preview' && (
-                <textarea
-                  className="w-full h-64 border dark:border-gray-600 rounded p-2 font-mono text-sm bg-white dark:bg-gray-800"
-                  value={content}
-                  onChange={e => setContent(e.target.value)}
-                  placeholder="Markdownを書いてください..."
-                />
+                <MarkdownEditor value={content} onChange={setContent} />
               )}
               {view !== 'edit' && <MarkdownPreview content={content} />}
             </div>
