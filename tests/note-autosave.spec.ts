@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { seedUserSettings } from './helpers/seedUserSettings'
 import { appPath } from './helpers/paths'
 
@@ -55,4 +55,65 @@ test('空に戻した新規下書きは作成しない', async ({ page }) => {
   await body.fill('')
   await page.waitForTimeout(1200)
   await expect(page.getByTestId('note-card')).toHaveCount(0)
+})
+
+async function openSameNote(page: Page) {
+  await page.locator('textarea').fill('元の本文')
+  await expect(page.getByRole('status')).toHaveText('保存済み')
+  const other = await page.context().newPage()
+  await other.goto(appPath('/notes/new'))
+  await other.getByTestId('note-card').getByRole('button', { name: '編集' }).click()
+  await expect(other.locator('textarea')).toHaveValue('元の本文')
+  return other
+}
+
+test('別タブでタイトルだけ編集しても保存済みの本文を保持する', async ({ page }) => {
+  const other = await openSameNote(page)
+  await page.locator('textarea').fill('先に保存した本文')
+  await expect(page.getByRole('status')).toHaveText('保存済み')
+  await other.getByPlaceholder('ノートのタイトル').fill('別タブのタイトル')
+  await expect(other.getByRole('status')).toHaveText('保存済み')
+  await expect(other.locator('textarea')).toHaveValue('先に保存した本文')
+  await page.reload()
+  await page.getByTestId('note-card').getByRole('button', { name: '編集' }).click()
+  await expect(page.getByPlaceholder('ノートのタイトル')).toHaveValue('別タブのタイトル')
+  await expect(page.locator('textarea')).toHaveValue('先に保存した本文')
+})
+
+test('同じ本文の競合は下書きを残し、明示的に別ノートへ保存できる', async ({ page }) => {
+  const other = await openSameNote(page)
+  await page.locator('textarea').fill('先に保存した本文')
+  await expect(page.getByRole('status')).toHaveText('保存済み')
+  await other.locator('textarea').fill('競合した本文')
+  await expect(other.getByRole('status')).toContainText('同じ項目に別の変更')
+  await other.reload()
+  await expect(other.getByRole('status')).toContainText('同じ項目に別の変更')
+  await expect(other.locator('textarea')).toHaveValue('競合した本文')
+  await other.getByRole('button', { name: 'この内容を別のノートに保存' }).click()
+  await expect(other.getByRole('status')).toHaveText('保存済み')
+  const contents = await other.evaluate(() =>
+    JSON.parse(localStorage.getItem('simplenotebook_notes')!).map((note: { content: string }) => note.content))
+  expect(contents.sort()).toEqual(['先に保存した本文', '競合した本文'].sort())
+})
+
+test('初回保存を待つ下書きを別タブが引き継がず、同時作成でも重複しない', async ({ page }) => {
+  // Hold only this tab's debounce while the second tab mounts.
+  await page.evaluate(() => {
+    const schedule = window.setTimeout.bind(window)
+    window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 1000 ? 60000 : delay, ...args)
+  })
+  await page.locator('textarea').fill('最初のタブ')
+  const other = await page.context().newPage()
+  await other.goto(appPath('/notes/new'))
+  await expect(other.locator('textarea')).toBeEnabled()
+  await expect(other.locator('textarea')).toHaveValue('')
+  await other.locator('textarea').fill('別のタブ')
+  await Promise.all([page.locator('button[type=submit]').click(), other.locator('button[type=submit]').click()])
+  await expect(page.locator('textarea')).toHaveValue('')
+  await expect(other.locator('textarea')).toHaveValue('')
+  await page.reload()
+  await expect(page.getByTestId('note-card')).toHaveCount(2)
+  const contents = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('simplenotebook_notes')!).map((note: { content: string }) => note.content))
+  expect(contents.sort()).toEqual(['最初のタブ', '別のタブ'].sort())
 })

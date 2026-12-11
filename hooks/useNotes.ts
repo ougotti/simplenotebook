@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import type { NoteFields } from '../lib/noteEdits';
 import { apiClient, Note, NoteSummary } from '../lib/api';
 
 // API 応答から一覧用サマリを作る。content だけを除外し、それ以外のフィールドは
@@ -41,10 +42,10 @@ export function useNotes() {
     }
   }, []);
 
-  const updateNote = useCallback(async (id: string, noteData: Partial<Note>) => {
+  const updateNote = useCallback(async (id: string, noteData: Partial<Note>, base?: NoteFields) => {
     setError(null);
     try {
-      const response = await apiClient.updateNote(id, noteData);
+      const response = await apiClient.updateNote(id, noteData, base);
       setNotes(prev => prev.map(note =>
         note.id === id ? toNoteSummary(response.note) : note
       ));

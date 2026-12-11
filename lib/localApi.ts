@@ -127,7 +127,7 @@ export class LocalApiClient {
     
     const id = creationKey ? `note-${creationKey}` : generateNoteId();
     if (creationKey && notes.some(note => note.id === id)) {
-      return this.updateNote(id, noteData);
+      return this.getNote(id);
     }
     const newNote: Note = {
       id,

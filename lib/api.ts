@@ -1,4 +1,5 @@
 import { getConfig, isLocalMode } from './config';
+import { checkNoteChanges, type NoteFields } from './noteEdits';
 import { LocalApiClient } from './localApi';
 
 export interface Note {
@@ -114,7 +115,7 @@ class ApiClient {
     this.setBearerToken(token);
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, onHeaders?: (headers: Headers) => void): Promise<T> {
     if (!this.baseUrl) {
       await this.initialize();
     }
@@ -149,6 +150,7 @@ class ApiClient {
       return {} as T;
     }
 
+    onHeaders?.(response.headers);
     return response.json();
   }
 
@@ -168,7 +170,7 @@ class ApiClient {
 
   async createNote(note: Partial<Note>, creationKey?: string): Promise<NoteResponse> {
     if (await this.getLocalMode()) {
-      return this.localClient.createNote(note, creationKey);
+      return this.localWrite(() => this.localClient.createNote(note, creationKey));
     }
     try {
       return await this.request<NoteResponse>('/notes', {
@@ -178,20 +180,42 @@ class ApiClient {
     } catch (error) {
       // A previous attempt may have committed before the response was lost.
       if (creationKey && error instanceof ApiError && error.status === 409) {
-        return this.updateNote(`note-${creationKey}`, note);
+        return this.getNote(`note-${creationKey}`);
       }
       throw error;
     }
   }
 
-  async updateNote(id: string, note: Partial<Note>): Promise<NoteResponse> {
+  // All local notes share one storage entry. Serialize its read/modify/write across tabs.
+  private localWrite<T>(write: () => Promise<T>): Promise<T> {
+    return navigator.locks.request('simplenotebook:notes:write', write);
+  }
+
+  async updateNote(id: string, note: Partial<Note>, base?: NoteFields): Promise<NoteResponse> {
     if (await this.getLocalMode()) {
-      return this.localClient.updateNote(id, note);
+      return this.localWrite(async () => {
+        if (base) checkNoteChanges(base, note, (await this.localClient.getNote(id)).note);
+        return this.localClient.updateNote(id, note);
+      });
     }
-    return this.request<NoteResponse>(`/notes/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(note),
-    });
+    const path = `/notes/${encodeURIComponent(id)}`;
+    const body = JSON.stringify(note);
+    if (!base) return this.request<NoteResponse>(path, { method: 'PUT', body });
+
+    // Check only edited fields, then use the ETag to protect the interval between GET and PUT.
+    for (let attempt = 0; ; attempt++) {
+      let etag: string | null = null;
+      const latest = await this.request<NoteResponse>(path, { cache: 'no-store' }, headers => {
+        etag = headers.get('ETag');
+      });
+      checkNoteChanges(base, note, latest.note);
+      if (!etag) throw new Error('ノートの保存版を確認できませんでした。');
+      try {
+        return await this.request<NoteResponse>(path, { method: 'PUT', body, headers: { 'If-Match': etag } });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409 || attempt >= 2) throw error;
+      }
+    }
   }
 
   async deleteNote(id: string): Promise<void> {

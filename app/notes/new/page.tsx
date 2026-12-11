@@ -38,9 +38,9 @@ function NewNotePageContent() {
   const router = useRouter()
   const { user, signOut, isLocal } = useAuth()
   const { notes, loading, error, createNote, updateNote, deleteNote, getNote, fetchNotes } = useNotes()
-  const { draft, change, save, open, saving, failed } = useNoteDraft(user!.userId, { createNote, updateNote })
+  const { draft, change, save, saveCopy, open, ready, saving, failed, conflict } = useNoteDraft(user!.userId, { createNote, updateNote })
   const { id: editingNote, title, content, tags } = draft
-  const isSaving = saving || switching
+  const isSaving = !ready || saving || switching
   function editFields(fields: Partial<Pick<typeof draft, 'title' | 'content' | 'tags'>>) {
     setMessage('')
     change(fields)
@@ -270,7 +270,7 @@ function NewNotePageContent() {
             )}
           </div>
           <form onSubmit={handleSubmit}>
-            <fieldset disabled={switching} className="min-w-0 space-y-4">
+            <fieldset disabled={!ready || switching} className="min-w-0 space-y-4">
               <input
                 type="text"
                 className="w-full border dark:border-gray-600 rounded p-2 bg-white dark:bg-gray-800"
@@ -312,8 +312,15 @@ function NewNotePageContent() {
               >
                 {failed ? '保存を再試行' : isSaving ? '保存中...' : editingNote ? '更新' : '保存'}
               </button>
+              {conflict && (
+                <button type="button" onClick={saveCopy} disabled={isSaving}
+                  className="ml-3 text-sm text-blue-600 underline dark:text-blue-400">
+                  この内容を別のノートに保存
+                </button>
+              )}
               <span role="status" className="ml-3 text-sm text-gray-600 dark:text-gray-300">
-                {failed ? '保存に失敗しました。'
+                {conflict ? '同じ項目に別の変更があります。入力内容は下書きに残っています。'
+                  : failed ? '保存に失敗しました。'
                   : saving ? '保存中…' : draft.dirty ? '未保存の変更' : editingNote ? '保存済み' : ''}
               </span>
               {message && (

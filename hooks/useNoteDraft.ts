@@ -1,15 +1,23 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ownDraftStorage } from '../lib/draftStorage'
 import type { Note } from '../lib/api'
+import { changedFields, noteFields, NoteEditConflict, type NoteFields } from '../lib/noteEdits'
 
-type Fields = { title: string; content: string; tags: string[] }
-type Draft = Fields & { id: string | null; dirty: boolean; creationKey?: string }
+type Draft = NoteFields & {
+  id: string | null
+  dirty: boolean
+  base?: NoteFields
+  creationKey?: string
+  // The first POST can succeed without a response. Replay that exact request before later edits.
+  submitted?: NoteFields
+}
 const emptyDraft: Draft = { id: null, title: '', content: '', tags: [], dirty: false }
 
 type SaveActions = {
   createNote: (data: Partial<Note>, creationKey?: string) => Promise<Note>
-  updateNote: (id: string, data: Partial<Note>) => Promise<Note>
+  updateNote: (id: string, data: Partial<Note>, base?: NoteFields) => Promise<Note>
 }
 
 function readDraft(key: string): Draft {
@@ -22,47 +30,40 @@ function readDraft(key: string): Draft {
       return { ...draft, dirty: true }
     }
   }
-  return emptyDraft
+  return { ...emptyDraft, title: localStorage.getItem('new-note-title') || '',
+    content: localStorage.getItem('new-note-content') || '' }
 }
 
 export function useNoteDraft(userId: string, { createNote, updateNote }: SaveActions) {
-  const key = 'note-draft:' + userId
+  const storageKey = useRef('')
+  const [ready, setReady] = useState(false)
   const [draft, setDraft] = useState(emptyDraft)
   const current = useRef(draft)
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<'save' | 'conflict' | null>(null)
   const inFlight = useRef<Promise<boolean> | null>(null)
 
   const replace = useCallback((next: Draft) => {
     current.current = next
     setDraft(next)
     try {
-      if (next.dirty) localStorage.setItem(key, JSON.stringify(next))
-      else localStorage.removeItem(key)
+      if (next.dirty) localStorage.setItem(storageKey.current, JSON.stringify(next))
+      else localStorage.removeItem(storageKey.current)
     } catch {
-      // A storage quota error must not prevent saving to the notes API.
+      // The API can still save when browser storage is unavailable.
     }
-  }, [key])
+  }, [])
 
   useEffect(() => {
-    try {
-      const restored = readDraft(key)
-      if (restored !== emptyDraft) {
-        replace(restored)
-      } else {
-        // Older drafts have no owner or note ID. Restore for review before saving.
-        const title = localStorage.getItem('new-note-title') || ''
-        const content = localStorage.getItem('new-note-content') || ''
-        if (title || content) {
-          const legacy = { ...emptyDraft, title, content }
-          current.current = legacy
-          setDraft(legacy)
-        }
-      }
-    } catch {
-      // Storage can be unavailable; the editor still works in memory.
-    }
-  }, [key, replace])
+    return ownDraftStorage(userId, key => {
+      storageKey.current = key
+      let restored = emptyDraft
+      try { restored = readDraft(key) } catch { /* Storage is optional. */ }
+      current.current = restored
+      setDraft(restored)
+      setReady(true)
+    }, () => inFlight.current)
+  }, [userId])
 
   function clearLegacyDraft() {
     try {
@@ -71,12 +72,13 @@ export function useNoteDraft(userId: string, { createNote, updateNote }: SaveAct
     } catch {}
   }
 
-  function change(fields: Partial<Fields>) {
+  function change(fields: Partial<NoteFields>) {
     const next = { ...current.current, ...fields }
     next.dirty = !!(next.id || next.title.trim() || next.content.trim() || next.tags.length || inFlight.current)
+    if (next.dirty && !next.id && !next.creationKey) next.creationKey = crypto.randomUUID()
     replace(next)
     clearLegacyDraft()
-    setFailed(false)
+    setFailure(null)
   }
 
   const save = useCallback((manual = false): Promise<boolean> => {
@@ -85,43 +87,69 @@ export function useNoteDraft(userId: string, { createNote, updateNote }: SaveAct
 
     async function write() {
       setSaving(true)
-      setFailed(false)
+      setFailure(null)
       try {
         do {
-          if (!current.current.id && !current.current.creationKey) {
-            replace({ ...current.current, creationKey: crypto.randomUUID(), dirty: true })
+          if (!current.current.id && !current.current.submitted) {
+            replace({ ...current.current, creationKey: current.current.creationKey ?? crypto.randomUUID(),
+              submitted: noteFields(current.current), dirty: true })
           }
           const snapshot = current.current
-          const fields = { title: snapshot.title || 'Untitled', content: snapshot.content, tags: snapshot.tags }
-          const saved = snapshot.id ? await updateNote(snapshot.id, fields) : await createNote(fields, snapshot.creationKey)
-          // Edits made while awaiting the API share the returned ID and are saved next.
-          replace({ ...current.current, id: saved.id, dirty: current.current !== snapshot })
+          const sent = snapshot.submitted ?? noteFields(snapshot)
+          let saved: Note
+          if (snapshot.id) {
+            // An older unsaved draft without a base cannot safely overwrite an existing note.
+            if (!snapshot.base) throw new NoteEditConflict()
+            const changes = changedFields(snapshot.base, sent)
+            if (!Object.keys(changes).length) {
+              replace({ ...snapshot, dirty: false })
+              break
+            }
+            saved = await updateNote(snapshot.id, changes, snapshot.base)
+          } else {
+            saved = await createNote(sent, snapshot.creationKey)
+          }
+
+          // Adopt remote fields except where the user continued typing during the write.
+          const stored = noteFields(saved)
+          const pending = changedFields(sent, noteFields(current.current))
+          const base = { ...stored }
+          if (pending.title !== undefined) base.title = sent.title
+          if (pending.content !== undefined) base.content = sent.content
+          if (pending.tags !== undefined) base.tags = sent.tags
+          replace({ ...stored, ...pending, base, id: saved.id, dirty: Object.keys(pending).length > 0 })
         } while (current.current.dirty)
         clearLegacyDraft()
         return true
-      } catch {
-        setFailed(true)
+      } catch (error) {
+        setFailure(error instanceof NoteEditConflict ? 'conflict' : 'save')
         return false
       } finally {
         inFlight.current = null
         setSaving(false)
       }
     }
-    inFlight.current = write()
+    // Register the operation before write(), including no-op and synchronous failure paths.
+    inFlight.current = Promise.resolve().then(write)
     return inFlight.current
   }, [createNote, updateNote, replace])
 
   useEffect(() => {
-    if (!draft.dirty || failed || saving) return
+    if (!ready || !draft.dirty || failure || saving) return
     const timer = window.setTimeout(() => { void save() }, 1000)
     return () => window.clearTimeout(timer)
-  }, [draft, failed, saving, save])
+  }, [ready, draft, failure, saving, save])
 
   function open(note?: Note) {
-    replace(note ? { id: note.id, title: note.title, content: note.content, tags: note.tags ?? [], dirty: false } : emptyDraft)
+    replace(note ? { ...noteFields(note), base: noteFields(note), id: note.id, dirty: false } : emptyDraft)
     clearLegacyDraft()
-    setFailed(false)
+    setFailure(null)
   }
 
-  return { draft, change, open, save, saving, failed }
+  function saveCopy() {
+    replace({ ...noteFields(current.current), id: null, creationKey: crypto.randomUUID(), dirty: true })
+    return save()
+  }
+
+  return { draft, change, open, save, saveCopy, ready, saving, failed: !!failure, conflict: failure === 'conflict' }
 }
