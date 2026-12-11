@@ -345,8 +345,12 @@ export function createNotesService(storage: ObjectStorage, userPrefix: string, o
       return load(id);
     },
 
-    async createNote(input: NoteInput, actor: Actor): Promise<NoteWithEtag> {
-      const id = generateId();
+    async createNote(input: NoteInput, actor: Actor, creationKey?: unknown): Promise<NoteWithEtag> {
+      if (creationKey !== undefined && (typeof creationKey !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(creationKey))) {
+        throw new ServiceError(400, 'VALIDATION_FAILED', 'creationKey must be a lowercase UUID v4');
+      }
+      const id = creationKey ? `note-${creationKey}` : generateId();
       const timestamp = now().toISOString();
       const note: Note = {
         id,
@@ -359,8 +363,15 @@ export function createNotesService(storage: ObjectStorage, userPrefix: string, o
         lastModifiedBy: actor,
       };
       // ID の衝突で既存のノートを上書きしない
-      const etag = await storage.put(keyOf(id), JSON.stringify(note), { ifNoneMatch: '*' });
-      return { note, etag };
+      try {
+        const etag = await storage.put(keyOf(id), JSON.stringify(note), { ifNoneMatch: '*' });
+        return { note, etag };
+      } catch (error) {
+        if (creationKey && error instanceof PreconditionFailedError) {
+          throw new ServiceError(409, 'CONFLICT', 'This creationKey has already been used.');
+        }
+        throw error;
+      }
     },
 
     async updateNote(id: string, input: NoteInput, actor: Actor, ifMatch?: string): Promise<NoteWithEtag> {

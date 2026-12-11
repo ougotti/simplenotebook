@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import type { NoteFields } from '../lib/noteEdits';
 import { apiClient, Note, NoteSummary } from '../lib/api';
 
 // API 応答から一覧用サマリを作る。content だけを除外し、それ以外のフィールドは
@@ -29,22 +30,22 @@ export function useNotes() {
     }
   };
 
-  const createNote = async (noteData: Partial<Note>) => {
+  const createNote = useCallback(async (noteData: Partial<Note>, creationKey?: string) => {
     setError(null);
     try {
-      const response = await apiClient.createNote(noteData);
-      setNotes(prev => [...prev, toNoteSummary(response.note)]);
+      const response = await apiClient.createNote(noteData, creationKey);
+      setNotes(prev => [...prev.filter(note => note.id !== response.note.id), toNoteSummary(response.note)]);
       return response.note;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create note');
       throw err;
     }
-  };
+  }, []);
 
-  const updateNote = async (id: string, noteData: Partial<Note>) => {
+  const updateNote = useCallback(async (id: string, noteData: Partial<Note>, base?: NoteFields) => {
     setError(null);
     try {
-      const response = await apiClient.updateNote(id, noteData);
+      const response = await apiClient.updateNote(id, noteData, base);
       setNotes(prev => prev.map(note =>
         note.id === id ? toNoteSummary(response.note) : note
       ));
@@ -53,7 +54,7 @@ export function useNotes() {
       setError(err instanceof Error ? err.message : 'Failed to update note');
       throw err;
     }
-  };
+  }, []);
 
   const deleteNote = async (id: string) => {
     setError(null);

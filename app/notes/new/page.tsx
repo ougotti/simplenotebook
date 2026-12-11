@@ -2,6 +2,7 @@
 import { useState, FormEvent, useEffect, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useAuth } from '../../../hooks/useAuth'
+import { useNoteDraft } from '../../../hooks/useNoteDraft'
 import { useNotes } from '../../../hooks/useNotes'
 import { useNoteSearch } from '../../../hooks/useNoteSearch'
 import { getUserDisplayName } from '../../../utils/userDisplay'
@@ -22,14 +23,10 @@ const editorViews = [
 const SORT_STORAGE_KEY = 'note-sort'
 
 function NewNotePageContent() {
-  const [content, setContent] = useState('')
-  const [title, setTitle] = useState('')
-  const [tags, setTags] = useState<string[]>([])
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [message, setMessage] = useState('')
-  const [isSaving, setIsSaving] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const [isProcessingCallback, setIsProcessingCallback] = useState(false)
-  const [editingNote, setEditingNote] = useState<string | null>(null)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [view, setView] = useState<typeof editorViews[number]['value']>('edit')
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(null)
@@ -41,6 +38,16 @@ function NewNotePageContent() {
   const router = useRouter()
   const { user, signOut, isLocal } = useAuth()
   const { notes, loading, error, createNote, updateNote, deleteNote, getNote, fetchNotes } = useNotes()
+  const { draft, change, save, saveCopy, open, ready, saving, failed, conflict } = useNoteDraft(user!.userId, { createNote, updateNote })
+  const { id: editingNote, title, content, tags } = draft
+  const isSaving = !ready || saving || switching
+  function editFields(fields: Partial<Pick<typeof draft, 'title' | 'content' | 'tags'>>) {
+    setMessage('')
+    change(fields)
+  }
+  const setContent = (content: string) => editFields({ content })
+  const setTitle = (title: string) => editFields({ title })
+  const setTags = (tags: string[]) => editFields({ tags })
   const { query, setQuery, filteredNotes, isSearching } = useNoteSearch(notes, getNote)
   // キーワード検索の結果にタグ絞り込みを重ねる (両方指定時は AND 条件)
   const visibleNotes = sortNotes(
@@ -101,75 +108,32 @@ function NewNotePageContent() {
     }
   }, [searchParams])
 
-  useEffect(() => {
-    const saved = window.localStorage.getItem('new-note-content')
-    const savedTitle = window.localStorage.getItem('new-note-title')
-    if (saved) {
-      setContent(saved)
-    }
-    if (savedTitle) {
-      setTitle(savedTitle)
-    }
-  }, [])
-
-  // Auto-save to localStorage
-  useEffect(() => {
-    window.localStorage.setItem('new-note-content', content)
-    window.localStorage.setItem('new-note-title', title)
-  }, [content, title])
-
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    setIsSaving(true)
-    setMessage('')
-
+    setSwitching(true)
     try {
-      if (editingNote) {
-        // Update existing note
-        await updateNote(editingNote, {
-          title: title || 'Untitled',
-          content,
-          tags,
-        })
-        setMessage('ノートを更新しました！')
-      } else {
-        // Create new note
-        await createNote({
-          title: title || 'Untitled',
-          content,
-          tags,
-        })
-        setMessage(isLocal ? 'ノートを保存しました（ローカル保存）' : 'ノートを保存しました！')
-      }
-      
-      // Clear form after successful save
-      setContent('')
-      setTitle('')
-      setTags([])
+      if (!await save(true)) return
+      open()
       setView('edit')
-      setEditingNote(null)
-      window.localStorage.removeItem('new-note-content')
-      window.localStorage.removeItem('new-note-title')
-      
-    } catch (err) {
-      setMessage(editingNote ? '更新に失敗しました。もう一度お試しください。' : '保存に失敗しました。もう一度お試しください。')
+      setMessage(editingNote ? 'ノートを更新しました！' : isLocal ? 'ノートを保存しました（ローカル保存）' : 'ノートを保存しました！')
     } finally {
-      setIsSaving(false)
+      setSwitching(false)
     }
   }
 
   async function handleEditNote(noteId: string) {
+    setSwitching(true)
     try {
+      if (!await save()) return
       const note = await getNote(noteId)
       if (note) {
-        setTitle(note.title)
-        setContent(note.content)
-        setTags(note.tags ?? [])
-        setEditingNote(noteId)
+        open(note)
         setMessage('')
+      } else {
+        setMessage('ノートの読み込みに失敗しました。')
       }
-    } catch (err) {
-      setMessage('ノートの読み込みに失敗しました。')
+    } finally {
+      setSwitching(false)
     }
   }
 
@@ -197,19 +161,19 @@ function NewNotePageContent() {
   async function confirmDeleteNote() {
     if (!pendingDeleteNoteId) return
     setShowDeleteModal(false)
+    setSwitching(true)
     try {
+      if (!await save()) return
       await deleteNote(pendingDeleteNoteId)
       setMessage('ノートを削除しました。')
       // Optionally clear edit state if the deleted note was being edited
       if (editingNote === pendingDeleteNoteId) {
-        setEditingNote(null)
-        setTitle('')
-        setContent('')
-        setTags([])
+        open()
       }
     } catch (err) {
       setMessage('削除に失敗しました。もう一度お試しください。')
     } finally {
+      setSwitching(false)
       setPendingDeleteNoteId(null)
     }
   }
@@ -219,15 +183,21 @@ function NewNotePageContent() {
     setPendingDeleteNoteId(null)
   }
 
-  function handleCancelEdit() {
-    setEditingNote(null)
-    setTitle('')
-    setContent('')
-    setTags([])
-    setView('edit')
-    setMessage('')
-    window.localStorage.removeItem('new-note-content')
-    window.localStorage.removeItem('new-note-title')
+  async function afterSave(action: () => void | Promise<void>) {
+    setSwitching(true)
+    try {
+      if (await save()) await action()
+    } finally {
+      setSwitching(false)
+    }
+  }
+
+  function handleNewNote() {
+    void afterSave(() => {
+      open()
+      setView('edit')
+      setMessage('')
+    })
   }
 
   return (
@@ -264,13 +234,15 @@ function NewNotePageContent() {
           <div className="flex items-center space-x-2">
             <ThemeToggle />
             <button
-              onClick={() => router.push('/settings')}
+              onClick={() => afterSave(() => router.push('/settings'))}
+              disabled={isSaving}
               className="text-sm text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-100 underline"
             >
               設定
             </button>
             <button
-              onClick={signOut}
+              onClick={() => afterSave(signOut)}
+              disabled={isSaving}
               className="text-sm text-blue-500 hover:text-blue-700 dark:hover:text-blue-400"
             >
               サインアウト
@@ -289,60 +261,74 @@ function NewNotePageContent() {
             </h2>
             {editingNote && (
               <button
-                onClick={handleCancelEdit}
+                onClick={handleNewNote}
+                disabled={isSaving}
                 className="text-sm text-gray-500 hover:text-gray-700"
               >
-                キャンセル
+                新しいノート
               </button>
             )}
           </div>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <input
-              type="text"
-              className="w-full border dark:border-gray-600 rounded p-2 bg-white dark:bg-gray-800"
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              placeholder="ノートのタイトル"
-              // API の上限(200 文字。超えると 413)に合わせる
-              maxLength={200}
-            />
-            <TagInput tags={tags} onChange={setTags} disabled={isSaving} />
-            <div className={view === 'live' ? 'grid gap-2 md:grid-cols-2' : ''}>
-              <div className="flex flex-wrap gap-1 mb-1 md:col-span-2" role="group" aria-label="エディタ表示切り替え">
-                {editorViews.map(option => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={view === option.value}
-                    onClick={() => setView(option.value)}
-                    className={`text-xs px-3 py-1 rounded border dark:border-gray-600 ${
-                      view === option.value
-                        ? 'bg-white dark:bg-gray-800 font-medium'
-                        : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                    }`}
-                    data-testid={`tab-${option.value}`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+          <form onSubmit={handleSubmit}>
+            <fieldset disabled={!ready || switching} className="min-w-0 space-y-4">
+              <input
+                type="text"
+                className="w-full border dark:border-gray-600 rounded p-2 bg-white dark:bg-gray-800"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="ノートのタイトル"
+                // API の上限(200 文字。超えると 413)に合わせる
+                maxLength={200}
+              />
+              <TagInput tags={tags} onChange={setTags} />
+              <div className={view === 'live' ? 'grid gap-2 md:grid-cols-2' : ''}>
+                <div className="flex flex-wrap gap-1 mb-1 md:col-span-2" role="group" aria-label="エディタ表示切り替え">
+                  {editorViews.map(option => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={view === option.value}
+                      onClick={() => setView(option.value)}
+                      className={`text-xs px-3 py-1 rounded border dark:border-gray-600 ${
+                        view === option.value
+                          ? 'bg-white dark:bg-gray-800 font-medium'
+                          : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                      }`}
+                      data-testid={`tab-${option.value}`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                {view !== 'preview' && (
+                  <MarkdownEditor value={content} onChange={setContent} />
+                )}
+                {view !== 'edit' && <MarkdownPreview content={content} />}
               </div>
-              {view !== 'preview' && (
-                <MarkdownEditor value={content} onChange={setContent} />
+              <button
+                type="submit"
+                disabled={isSaving || isProcessingCallback}
+                className="bg-blue-500 text-white px-4 py-2 rounded disabled:bg-gray-400"
+              >
+                {failed ? '保存を再試行' : isSaving ? '保存中...' : editingNote ? '更新' : '保存'}
+              </button>
+              {conflict && (
+                <button type="button" onClick={saveCopy} disabled={isSaving}
+                  className="ml-3 text-sm text-blue-600 underline dark:text-blue-400">
+                  この内容を別のノートに保存
+                </button>
               )}
-              {view !== 'edit' && <MarkdownPreview content={content} />}
-            </div>
-            <button
-              type="submit"
-              disabled={isSaving || isProcessingCallback}
-              className="bg-blue-500 text-white px-4 py-2 rounded disabled:bg-gray-400"
-            >
-              {isSaving ? (editingNote ? '更新中...' : '保存中...') : (editingNote ? '更新' : '保存')}
-            </button>
-            {message && (
-              <p className={`text-sm ${message.includes('失敗') ? 'text-red-600' : 'text-green-600'}`}>
-                {message}
-              </p>
-            )}
+              <span role="status" className="ml-3 text-sm text-gray-600 dark:text-gray-300">
+                {conflict ? '同じ項目に別の変更があります。入力内容は下書きに残っています。'
+                  : failed ? '保存に失敗しました。'
+                  : saving ? '保存中…' : draft.dirty ? '未保存の変更' : editingNote ? '保存済み' : ''}
+              </span>
+              {message && (
+                <p className={`text-sm ${message.includes('失敗') ? 'text-red-600' : 'text-green-600'}`}>
+                  {message}
+                </p>
+              )}
+            </fieldset>
           </form>
         </div>
 
