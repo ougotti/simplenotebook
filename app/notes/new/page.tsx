@@ -13,6 +13,12 @@ import TagInput from '../../../components/TagInput'
 import MarkdownPreview from '../../../components/MarkdownPreview'
 import { NoteSortKey, NOTE_SORT_OPTIONS, DEFAULT_NOTE_SORT, isNoteSortKey, sortNotes } from '../../../lib/noteSort'
 
+const editorViews = [
+  { value: 'edit', label: '編集' },
+  { value: 'preview', label: 'プレビュー' },
+  { value: 'live', label: 'ライブプレビュー' },
+] as const
+
 const SORT_STORAGE_KEY = 'note-sort'
 
 function NewNotePageContent() {
@@ -25,7 +31,7 @@ function NewNotePageContent() {
   const [isProcessingCallback, setIsProcessingCallback] = useState(false)
   const [editingNote, setEditingNote] = useState<string | null>(null)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
-  const [showPreview, setShowPreview] = useState(false)
+  const [view, setView] = useState<typeof editorViews[number]['value']>('edit')
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(null)
   const [sortKey, setSortKey] = useState<NoteSortKey>(DEFAULT_NOTE_SORT)
   // 別々のノートのピン更新は並行して走り得るため、更新中の ID をすべて保持する
@@ -140,7 +146,7 @@ function NewNotePageContent() {
       setContent('')
       setTitle('')
       setTags([])
-      setShowPreview(false)
+      setView('edit')
       setEditingNote(null)
       window.localStorage.removeItem('new-note-content')
       window.localStorage.removeItem('new-note-title')
@@ -218,14 +224,14 @@ function NewNotePageContent() {
     setTitle('')
     setContent('')
     setTags([])
-    setShowPreview(false)
+    setView('edit')
     setMessage('')
     window.localStorage.removeItem('new-note-content')
     window.localStorage.removeItem('new-note-title')
   }
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className={view === 'live' ? 'max-w-6xl mx-auto' : 'max-w-4xl mx-auto'}>
       {/* OAuth Callback Processing Message */}
       {isProcessingCallback && (
         <div className="mb-6 p-4 bg-blue-50 border-l-4 border-blue-400 text-blue-700">
@@ -274,7 +280,7 @@ function NewNotePageContent() {
       </div>
 
       {/* Notes List */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className={view === 'live' ? 'grid grid-cols-1 gap-6' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
         {/* New Note Form */}
         <div className="space-y-4">
           <div className="flex justify-between items-center">
@@ -301,42 +307,29 @@ function NewNotePageContent() {
               maxLength={200}
             />
             <TagInput tags={tags} onChange={setTags} disabled={isSaving} />
-            <div>
-              <div className="flex gap-1 mb-1" role="group" aria-label="エディタ表示切り替え">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!showPreview}
-                  onClick={() => setShowPreview(false)}
-                  className={`text-xs px-3 py-1 rounded-t border border-b-0 dark:border-gray-600 ${
-                    !showPreview
-                      ? 'bg-white dark:bg-gray-800 font-medium'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                  }`}
-                  data-testid="tab-edit"
-                >
-                  編集
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={showPreview}
-                  onClick={() => setShowPreview(true)}
-                  className={`text-xs px-3 py-1 rounded-t border border-b-0 dark:border-gray-600 ${
-                    showPreview
-                      ? 'bg-white dark:bg-gray-800 font-medium'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                  }`}
-                  data-testid="tab-preview"
-                >
-                  プレビュー
-                </button>
+            <div className={view === 'live' ? 'grid gap-2 md:grid-cols-2' : ''}>
+              <div className="flex flex-wrap gap-1 mb-1 md:col-span-2" role="group" aria-label="エディタ表示切り替え">
+                {editorViews.map(option => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={view === option.value}
+                    onClick={() => setView(option.value)}
+                    className={`text-xs px-3 py-1 rounded border dark:border-gray-600 ${
+                      view === option.value
+                        ? 'bg-white dark:bg-gray-800 font-medium'
+                        : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                    }`}
+                    data-testid={`tab-${option.value}`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
               </div>
-              {showPreview ? (
-                <MarkdownPreview content={content} />
-              ) : (
+              {view !== 'preview' && (
                 <MarkdownEditor value={content} onChange={setContent} />
               )}
+              {view !== 'edit' && <MarkdownPreview content={content} />}
             </div>
             <button
               type="submit"

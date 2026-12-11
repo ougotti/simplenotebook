@@ -89,6 +89,8 @@ npm run verify-config
 - **自動保存**: ローカルストレージへの下書き保存
 - **ユーザー分離**: 各ユーザーは自分のノートのみアクセス可能
 
+ライブプレビューは、ノート編集画面の「ライブプレビュー」で開けます。広い画面では本文と描画結果を左右に、スマートフォンでは上下に表示します。
+
 ## 技術スタック
 
 `main` ブランチへの push により、[GitHub Actions ワークフロー](.github/workflows/nextjs.yml) が実行され、`out` ディレクトリの内容が GitHub Pages にデプロイされます。Next.js 14 では `next export` は非推奨のため、`next.config.js` の `output: 'export'` と `npm run build`（＝`next build`）で静的書き出しされます。

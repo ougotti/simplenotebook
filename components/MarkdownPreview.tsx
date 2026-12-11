@@ -11,7 +11,7 @@ interface MarkdownPreviewProps {
 export default function MarkdownPreview({ content }: MarkdownPreviewProps) {
   return (
     <div
-      className="markdown-preview w-full h-64 overflow-y-auto border dark:border-gray-600 rounded p-3 bg-white dark:bg-gray-800 text-sm"
+      className="markdown-preview min-w-0 w-full h-64 overflow-y-auto border dark:border-gray-600 rounded p-3 bg-white dark:bg-gray-800 text-sm"
       data-testid="markdown-preview"
     >
       {content.trim() ? (
