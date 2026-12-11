@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiClient, Note, NoteSummary } from '../lib/api';
 
 // API 応答から一覧用サマリを作る。content だけを除外し、それ以外のフィールドは
@@ -29,7 +29,7 @@ export function useNotes() {
     }
   };
 
-  const createNote = async (noteData: Partial<Note>) => {
+  const createNote = useCallback(async (noteData: Partial<Note>) => {
     setError(null);
     try {
       const response = await apiClient.createNote(noteData);
@@ -39,9 +39,9 @@ export function useNotes() {
       setError(err instanceof Error ? err.message : 'Failed to create note');
       throw err;
     }
-  };
+  }, []);
 
-  const updateNote = async (id: string, noteData: Partial<Note>) => {
+  const updateNote = useCallback(async (id: string, noteData: Partial<Note>) => {
     setError(null);
     try {
       const response = await apiClient.updateNote(id, noteData);
@@ -53,7 +53,7 @@ export function useNotes() {
       setError(err instanceof Error ? err.message : 'Failed to update note');
       throw err;
     }
-  };
+  }, []);
 
   const deleteNote = async (id: string) => {
     setError(null);
