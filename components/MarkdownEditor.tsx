@@ -23,12 +23,14 @@ export default function MarkdownEditor({ value, onChange }: {
     if (!field) return
     field.focus()
     let start = field.selectionStart
-    const end = field.selectionEnd
+    let end = field.selectionEnd
     let selected = value.slice(start, end)
     let replacement: string
     let offset: number
 
     if ('prefix' in format) {
+      // A selection ending at the start of a line excludes that line.
+      if (end > start && value[end - 1] === '\n') end -= 1
       start = value.slice(0, start).lastIndexOf('\n') + 1
       selected = value.slice(start, end)
       const lineHasText = value.slice(end).split('\n', 1)[0].length > 0
