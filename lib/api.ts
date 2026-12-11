@@ -166,14 +166,22 @@ class ApiClient {
     return this.request<NoteResponse>(`/notes/${encodeURIComponent(id)}`);
   }
 
-  async createNote(note: Partial<Note>): Promise<NoteResponse> {
+  async createNote(note: Partial<Note>, creationKey?: string): Promise<NoteResponse> {
     if (await this.getLocalMode()) {
-      return this.localClient.createNote(note);
+      return this.localClient.createNote(note, creationKey);
     }
-    return this.request<NoteResponse>('/notes', {
-      method: 'POST',
-      body: JSON.stringify(note),
-    });
+    try {
+      return await this.request<NoteResponse>('/notes', {
+        method: 'POST',
+        body: JSON.stringify({ ...note, creationKey }),
+      });
+    } catch (error) {
+      // A previous attempt may have committed before the response was lost.
+      if (creationKey && error instanceof ApiError && error.status === 409) {
+        return this.updateNote(`note-${creationKey}`, note);
+      }
+      throw error;
+    }
   }
 
   async updateNote(id: string, note: Partial<Note>): Promise<NoteResponse> {

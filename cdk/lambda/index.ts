@@ -277,7 +277,10 @@ export function createHandler(storage: ObjectStorage, options: HandlerOptions) {
           return json(200, { tags: await notes.listTags() });
 
         case 'POST /notes': {
-          const { note, etag } = await notes.createNote(parseNoteInput(parseJsonBody(event.body)), actor);
+          const body = parseJsonBody(event.body);
+          const input = parseNoteInput(body);
+          const { creationKey } = body as Record<string, unknown>;
+          const { note, etag } = await notes.createNote(input, actor, creationKey);
           return json(201, { note }, { ETag: etag });
         }
 

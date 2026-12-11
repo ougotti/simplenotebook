@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Note } from '../lib/api'
 
 type Fields = { title: string; content: string; tags: string[] }
-type Draft = Fields & { id: string | null; dirty: boolean }
+type Draft = Fields & { id: string | null; dirty: boolean; creationKey?: string }
 const emptyDraft: Draft = { id: null, title: '', content: '', tags: [], dirty: false }
 
 type SaveActions = {
-  createNote: (data: Partial<Note>) => Promise<Note>
+  createNote: (data: Partial<Note>, creationKey?: string) => Promise<Note>
   updateNote: (id: string, data: Partial<Note>) => Promise<Note>
 }
 
@@ -88,9 +88,12 @@ export function useNoteDraft(userId: string, { createNote, updateNote }: SaveAct
       setFailed(false)
       try {
         do {
+          if (!current.current.id && !current.current.creationKey) {
+            replace({ ...current.current, creationKey: crypto.randomUUID(), dirty: true })
+          }
           const snapshot = current.current
           const fields = { title: snapshot.title || 'Untitled', content: snapshot.content, tags: snapshot.tags }
-          const saved = snapshot.id ? await updateNote(snapshot.id, fields) : await createNote(fields)
+          const saved = snapshot.id ? await updateNote(snapshot.id, fields) : await createNote(fields, snapshot.creationKey)
           // Edits made while awaiting the API share the returned ID and are saved next.
           replace({ ...current.current, id: saved.id, dirty: current.current !== snapshot })
         } while (current.current.dirty)

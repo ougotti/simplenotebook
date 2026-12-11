@@ -82,6 +82,22 @@ describe('GET /notes', () => {
   });
 });
 
+describe('POST /notes with a creation key', () => {
+  it('同じキーの再送でノートを重複作成・上書きしない', async () => {
+    const { handler } = setup();
+    const creationKey = '526b985d-38a5-4670-82e7-eed765c4feff';
+    const post = (title: string) => handler(event('POST /notes', { body: { title, creationKey } }));
+    const created = await post('最初');
+    expect(created.statusCode).toBe(201);
+    expect(body(created).note.id).toBe(`note-${creationKey}`);
+    expect((await post('再送')).statusCode).toBe(409);
+    expect(body(await handler(event('GET /notes'))).notes).toEqual([
+      expect.objectContaining({ title: '最初' }),
+    ]);
+    expect((await handler(event('POST /notes', { body: { creationKey: 'invalid' } }))).statusCode).toBe(400);
+  });
+});
+
 describe('GET /tags', () => {
   it('タグと件数を返す', async () => {
     const { handler } = setup({ [`${PREFIX}note-1.json`]: NOTE });

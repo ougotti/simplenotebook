@@ -121,12 +121,16 @@ export class LocalApiClient {
     return { note };
   }
 
-  async createNote(noteData: Partial<Note>): Promise<NoteResponse> {
+  async createNote(noteData: Partial<Note>, creationKey?: string): Promise<NoteResponse> {
     const notes = getStoredNotes();
     const now = new Date().toISOString();
     
+    const id = creationKey ? `note-${creationKey}` : generateNoteId();
+    if (creationKey && notes.some(note => note.id === id)) {
+      return this.updateNote(id, noteData);
+    }
     const newNote: Note = {
-      id: generateNoteId(),
+      id,
       title: noteData.title || 'Untitled',
       content: noteData.content || '',
       tags: noteData.tags ?? [],

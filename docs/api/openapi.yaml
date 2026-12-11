@@ -78,7 +78,15 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteInput' }
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/NoteInput'
+                - type: object
+                  properties:
+                    creationKey:
+                      type: string
+                      format: uuid
+                      description: 省略可能な小文字の UUID v4。指定時のノート ID は note-{creationKey}。同一ユーザーでの再利用は 409 を返す。
       responses:
         '201':
           description: 作成したノート
@@ -90,6 +98,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/InsufficientScope' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
 
   /notes/{noteId}:

@@ -34,14 +34,15 @@ test('保存失敗後は入力を保持し、再読み込みと再試行で復�
   await page.evaluate(() => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'simplenotebook_notes') throw new Error('保存容量の不足')
       original.call(this, key, value)
+      if (key === 'simplenotebook_notes') throw new Error('保存後に応答が途切れました')
     }
   })
   const body = page.locator('textarea')
   await body.fill('消さない下書き')
   await expect(page.getByRole('status')).toContainText('保存に失敗しました')
   await expect(body).toHaveValue('消さない下書き')
+  await expect(page.getByRole('button', { name: '保存を再試行' })).toBeEnabled()
   await page.reload()
   await expect(body).toHaveValue('消さない下書き')
   await expect(page.getByRole('status')).toHaveText('保存済み')

@@ -29,11 +29,11 @@ export function useNotes() {
     }
   };
 
-  const createNote = useCallback(async (noteData: Partial<Note>) => {
+  const createNote = useCallback(async (noteData: Partial<Note>, creationKey?: string) => {
     setError(null);
     try {
-      const response = await apiClient.createNote(noteData);
-      setNotes(prev => [...prev, toNoteSummary(response.note)]);
+      const response = await apiClient.createNote(noteData, creationKey);
+      setNotes(prev => [...prev.filter(note => note.id !== response.note.id), toNoteSummary(response.note)]);
       return response.note;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create note');
