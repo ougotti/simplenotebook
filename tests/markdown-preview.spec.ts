@@ -82,3 +82,21 @@ test.describe('Markdown Preview (B-04)', () => {
     await expect(page.locator('textarea[placeholder*="Markdownを書いてください"]')).toHaveValue('');
   });
 });
+
+for (const width of [375, 1280]) {
+  test(`ライブプレビューで入力と描画を同時に確認できる（${width}px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await seedUserSettings(page);
+    await page.goto(appPath('/notes/new'));
+    await page.getByTestId('tab-live').click();
+    const body = page.locator('textarea');
+    const preview = page.getByTestId('markdown-preview');
+    await body.fill('# 入力中');
+    await expect(preview.getByRole('heading', { name: '入力中' })).toBeVisible();
+    await body.fill('**推敲中**');
+    await expect(preview.locator('strong')).toHaveText('推敲中');
+    await page.getByTestId('tab-edit').click();
+    await expect(body).toHaveValue('**推敲中**');
+    await expect(preview).toBeHidden();
+  });
+}
