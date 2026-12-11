@@ -85,7 +85,7 @@ npm run verify-config
 
 - **Google OAuth認証**: Cognito Hosted UI経由でGoogleアカウントでログイン
 - **ノート管理**: 作成、読み取り、更新、削除 (CRUD操作)
-- **Markdownサポート**: ノートをMarkdownで記述
+- **Markdownサポート**: 見出し・太字・斜体・箇条書き・引用をツールバーから挿入できます。太字は Ctrl/Cmd+B、斜体は Ctrl/Cmd+I でも適用できます。
 - **自動保存**: ローカルストレージへの下書き保存
 - **ユーザー分離**: 各ユーザーは自分のノートのみアクセス可能
 
