@@ -17,3 +17,13 @@ test('選択範囲に書式を適用し、キーボードで取り消せる', as
   await page.getByRole('button', { name: '箇条書き' }).click()
   await expect(body).toHaveValue('- 一行目\n- 二行目')
 })
+
+test('行末の改行まで選択しても次の行には書式を適用しない', async ({ page }) => {
+  await seedUserSettings(page)
+  await page.goto(appPath('/notes/new'))
+  const body = page.getByRole('textbox', { name: 'ノートの本文' })
+  await body.fill('項目1\n項目2')
+  await body.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(0, 4))
+  await page.getByRole('button', { name: '箇条書き' }).click()
+  await expect(body).toHaveValue('- 項目1\n項目2')
+})
