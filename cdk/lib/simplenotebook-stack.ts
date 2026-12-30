@@ -167,7 +167,7 @@ export class SimplenotebookStack extends cdk.Stack {
 
     // Lambda function for notes API
     const notesFunction = new lambda.Function(this, 'NotesFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'index.handler',
       code: lambda.Code.fromAsset('lambda'),
       environment: {
@@ -219,7 +219,7 @@ export class SimplenotebookStack extends cdk.Stack {
 
     // Lambda オーソライザー(Cognito ID トークンと PAT を検証する)
     const authorizerFunction = new lambda.Function(this, 'AuthorizerFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'index.handler',
       code: lambda.Code.fromAsset('authorizer'),
       environment: {
@@ -246,7 +246,7 @@ export class SimplenotebookStack extends cdk.Stack {
 
     // トークン管理 API(発行・一覧・失効)
     const tokensFunction = new lambda.Function(this, 'TokensFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'index.handler',
       code: lambda.Code.fromAsset('tokens'),
       // OAuth の接続を失効させるとき、系列のレコードを順に更新するため既定(3 秒)より余裕を持たせる
@@ -313,7 +313,7 @@ export class SimplenotebookStack extends cdk.Stack {
     // OAuth のディスカバリー(B-20)はホスト直下の /.well-known を探すため、URL にステージ名が入らない
     // HTTP API($default ステージ)を別に作る。オーソライザーは REST API と同じ関数を共有する
     const mcpFunction = new lambda.Function(this, 'McpFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // notesService を共有するため、Notes Lambda と同じアセットのハンドラーを使う
       handler: 'mcp.handler',
       code: lambda.Code.fromAsset('lambda'),
@@ -392,7 +392,7 @@ export class SimplenotebookStack extends cdk.Stack {
     // ---- OAuth ファサード(B-20): Claude.ai / Desktop のコネクタ向け ----
     // ユーザー認証は既存の Google + Cognito に任せ、同意を得て snb_ トークンを発行する
     const oauthFunction = new lambda.Function(this, 'OAuthFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'index.handler',
       code: lambda.Code.fromAsset('oauth'),
       // リフレッシュトークンの再利用検知で系列を失効させるとき、レコードを順に更新するため既定(3 秒)より余裕を持たせる
