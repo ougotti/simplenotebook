@@ -34,6 +34,19 @@ describe('認証用テーブル', () => {
     dev = synth('dev');
   }, 120_000);
 
+  it('uses the supported Node.js 24 runtime for every application Lambda in prod and dev', () => {
+    for (const template of [prod, dev]) {
+      const functions = template.findResources('AWS::Lambda::Function');
+      const logicalIds = Object.keys(functions);
+      expect(logicalIds).toHaveLength(5);
+      for (const prefix of ['NotesFunction', 'AuthorizerFunction', 'TokensFunction', 'McpFunction', 'OAuthFunction']) {
+        const matching = logicalIds.filter((id) => id.startsWith(prefix));
+        expect(matching).toHaveLength(1);
+        expect(functions[matching[0]].Properties.Runtime).toBe('nodejs24.x');
+      }
+    }
+  });
+
   it('prod は PITR 有効・RETAIN、TTL と GSI1 を持つ', () => {
     prod.hasResource('AWS::DynamoDB::Table', {
       DeletionPolicy: 'Retain',

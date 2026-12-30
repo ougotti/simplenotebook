@@ -117,3 +117,42 @@ test('初回保存を待つ下書きを別タブが引き継がず、同時作�
     JSON.parse(localStorage.getItem('simplenotebook_notes')!).map((note: { content: string }) => note.content))
   expect(contents.sort()).toEqual(['最初のタブ', '別のタブ'].sort())
 })
+
+
+async function failNoteWrites(page: Page) {
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'simplenotebook_notes') throw new Error('simulated save outage')
+      original.call(this, key, value)
+    }
+  })
+  await page.locator('textarea').fill('unsaved recovery text')
+  await expect(page.getByRole('status')).toContainText('\u4fdd\u5b58\u306b\u5931\u6557')
+}
+
+test('failed save: cancel navigation or explicitly leave for settings without clearing draft', async ({ page }) => {
+  await failNoteWrites(page)
+  const settings = page.getByRole('button', { name: '\u8a2d\u5b9a', exact: true })
+  page.once('dialog', dialog => dialog.dismiss())
+  await settings.click()
+  await expect(page.locator('textarea')).toHaveValue('unsaved recovery text')
+  await expect(settings).toBeEnabled()
+  page.once('dialog', dialog => dialog.accept())
+  await settings.click()
+  await page.waitForURL('**/settings')
+  const draftStillPresent = await page.evaluate(() => Object.keys(localStorage).some(key =>
+    key.startsWith('note-draft:') && localStorage.getItem(key)?.includes('unsaved recovery text')))
+  expect(draftStillPresent).toBe(true)
+})
+
+test('failed save: user can explicitly sign out while preserving recoverable draft', async ({ page }) => {
+  await failNoteWrites(page)
+  const signOut = page.getByRole('button', { name: '\u30b5\u30a4\u30f3\u30a2\u30a6\u30c8', exact: true })
+  page.once('dialog', dialog => dialog.accept())
+  await signOut.click()
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  const draftStillPresent = await page.evaluate(() => Object.keys(localStorage).some(key =>
+    key.startsWith('note-draft:') && localStorage.getItem(key)?.includes('unsaved recovery text')))
+  expect(draftStillPresent).toBe(true)
+})

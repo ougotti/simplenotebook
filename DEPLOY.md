@@ -81,15 +81,16 @@
 
 ## Node.js バージョン管理
 
-### 現在の構成（2026-03-11 更新）
+### ランタイム構成（Issue #133 の移行後）
 
 | 対象 | バージョン |
 |---|---|
-| GitHub Actions（CI/CD） | Node.js 22 |
-| AWS Lambda ランタイム | `NODEJS_22_X` |
+| GitHub Actions（AWS CDKビルド・デプロイ） | Node.js 24 |
+| GitHub Actions（Pagesフロントエンドビルド） | Node.js 22（Lambda移行とは別） |
+| AWS Lambda ランタイム | `NODEJS_24_X` |
 | `@types/node` | `^22.0.0` |
 
-Node.js 22 は LTS（2027年4月まで）。
+Lambda Node.js 22 のサポート終了予定は 2027年5月30日。Node.js 24 は同じ AL2023 ベースで、Lambda のサポート終了予定は 2028年4月30日。最新日程は [AWS公式ランタイム表](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html) を参照。Pages の Node.js 22 更新は別途扱う。
 
 ### 移行履歴
 

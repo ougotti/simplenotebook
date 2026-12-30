@@ -183,10 +183,13 @@ function NewNotePageContent() {
     setPendingDeleteNoteId(null)
   }
 
-  async function afterSave(action: () => void | Promise<void>) {
+  async function afterSave(action: () => void | Promise<void>, allowLeaveOnFailure = false) {
     setSwitching(true)
     try {
-      if (await save()) await action()
+      const saved = await save()
+      if (saved || (allowLeaveOnFailure && window.confirm('ノートを保存できませんでした。未保存の内容が失われる可能性があります。続行しますか？'))) {
+        await action()
+      }
     } finally {
       setSwitching(false)
     }
@@ -234,14 +237,14 @@ function NewNotePageContent() {
           <div className="flex items-center space-x-2">
             <ThemeToggle />
             <button
-              onClick={() => afterSave(() => router.push('/settings'))}
+              onClick={() => afterSave(() => router.push('/settings'), true)}
               disabled={isSaving}
               className="text-sm text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-100 underline"
             >
               設定
             </button>
             <button
-              onClick={() => afterSave(signOut)}
+              onClick={() => afterSave(signOut, true)}
               disabled={isSaving}
               className="text-sm text-blue-500 hover:text-blue-700 dark:hover:text-blue-400"
             >
